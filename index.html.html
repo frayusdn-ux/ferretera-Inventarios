@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ferretería QR - Inventario</title>
+
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.5.2/css/all.min.css">
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://unpkg.com/html5-qrcode"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+body{font-family:Segoe UI,sans-serif;background:#f4f6f9;margin:0}
+header{background:#1f2937;color:#fff;padding:20px;text-align:center}
+.container{padding:20px}
+.card{background:#fff;border-radius:12px;padding:15px;margin-bottom:15px;box-shadow:0 2px 8px rgba(0,0,0,.1)}
+button{padding:10px;border:none;border-radius:8px;cursor:pointer}
+.primary{background:#2563eb;color:#fff}
+.success{background:#16a34a;color:#fff}
+.danger{background:#dc2626;color:#fff}
+.warning{background:#f59e0b;color:#fff}
+table{width:100%;border-collapse:collapse}
+th,td{border:1px solid #ddd;padding:8px;text-align:center}
+th{background:#1f2937;color:white}
+input{padding:8px}
+#reader{max-width:500px}
+</style>
+</head>
+<body>
+
+<header>
+<h1>Sistema Ferretería QR</h1>
+</header>
+
+<div class="container">
+
+<div class="card">
+<button class="primary" onclick="nuevoProducto()">Nuevo Producto</button>
+<input id="buscar" placeholder="Buscar..." onkeyup="buscarProducto()">
+<button class="success" onclick="exportarBackup()">Exportar Backup</button>
+<input type="file" onchange="importarBackup(event)">
+
+<table id="tabla">
+<thead>
+<tr>
+<th>ID</th><th>Producto</th><th>Precio</th><th>Stock</th><th>Acciones</th>
+</tr>
+</thead>
+<tbody></tbody>
+</table>
+</div>
+
+<div class="card">
+<h3>QR</h3>
+<div id="qrcode"></div>
+</div>
+
+<div class="card">
+<h3>Escáner QR</h3>
+<button class="success" onclick="iniciarEscaner()">Abrir Cámara</button>
+<div id="reader"></div>
+</div>
+
+<div class="card">
+<h3>Asistencias / Movimientos</h3>
+<table id="tablaAsistencias">
+<thead><tr><th>Producto</th><th>Fecha</th></tr></thead>
+<tbody></tbody>
+</table>
+</div>
+
+<div class="card">
+<h3>Inventario</h3>
+<canvas id="grafico"></canvas>
+</div>
+
+</div>
+
+<script>
+let productos = JSON.parse(localStorage.getItem("productos")) || [
+{id:1,nombre:"Martillo",precio:35,existentes:50},
+{id:2,nombre:"Destornillador Plano",precio:15,existentes:60},
+{id:3,nombre:"Destornillador Estrella",precio:18,existentes:40},
+{id:4,nombre:"Taladro",precio:250,existentes:15},
+{id:5,nombre:"Sierra Manual",precio:45,existentes:20},
+{id:6,nombre:"Llave Inglesa",precio:30,existentes:35},
+{id:7,nombre:"Alicate",precio:22,existentes:25},
+{id:8,nombre:"Cinta Métrica",precio:12,existentes:70},
+{id:9,nombre:"Nivel",precio:28,existentes:18},
+{id:10,nombre:"Escuadra",precio:14,existentes:40},
+{id:11,nombre:"Cemento",precio:32,existentes:120},
+{id:12,nombre:"Arena",precio:70,existentes:35},
+{id:13,nombre:"Ladrillo",precio:1.5,existentes:500},
+{id:14,nombre:"Fierro Corrugado",precio:42,existentes:80},
+{id:15,nombre:"Pintura Látex",precio:85,existentes:30},
+{id:16,nombre:"Brocha",precio:9,existentes:90},
+{id:17,nombre:"Rodillo",precio:18,existentes:40},
+{id:18,nombre:"Clavos",precio:11,existentes:100},
+{id:19,nombre:"Tornillos",precio:14,existentes:120},
+{id:20,nombre:"Tubo PVC",precio:25,existentes:60}
+];
+
+let asistencias = JSON.parse(localStorage.getItem("asistencias")) || [];
+
+function guardar(){
+localStorage.setItem("productos",JSON.stringify(productos));
+localStorage.setItem("asistencias",JSON.stringify(asistencias));
+}
+
+function cargarTabla(){
+let tb=document.querySelector("#tabla tbody");
+tb.innerHTML="";
+productos.forEach(p=>{
+tb.innerHTML+=`<tr>
+<td>${p.id}</td>
+<td>${p.nombre}</td>
+<td>S/. ${p.precio}</td>
+<td>${p.existentes}</td>
+<td>
+<button class='warning' onclick='editar(${p.id})'>Editar</button>
+<button class='danger' onclick='eliminarP(${p.id})'>Eliminar</button>
+<button class='success' onclick='qr(${p.id})'>QR</button>
+</td>
+</tr>`;
+});
+graficar();
+}
+
+async function nuevoProducto(){
+const r=await Swal.fire({
+title:"Nuevo Producto",
+html:`<input id='n' class='swal2-input' placeholder='Nombre'>
+<input id='p' class='swal2-input' placeholder='Precio'>
+<input id='e' class='swal2-input' placeholder='Stock'>`,
+preConfirm:()=>({n:n.value,p:+p.value,e:+e.value})
+});
+if(r.value){
+productos.push({id:Date.now(),nombre:r.value.n,precio:r.value.p,existentes:r.value.e});
+guardar();cargarTabla();
+}
+}
+
+function editar(id){
+let p=productos.find(x=>x.id===id);
+Swal.fire({
+title:"Editar",
+html:`<input id='n' class='swal2-input' value='${p.nombre}'>
+<input id='pr' class='swal2-input' value='${p.precio}'>
+<input id='ex' class='swal2-input' value='${p.existentes}'>`,
+preConfirm:()=>{
+p.nombre=n.value;p.precio=+pr.value;p.existentes=+ex.value;
+guardar();cargarTabla();
+}
+});
+}
+
+function eliminarP(id){
+productos=productos.filter(x=>x.id!==id);
+guardar();cargarTabla();
+}
+
+function buscarProducto(){
+let t=buscar.value.toLowerCase();
+document.querySelectorAll("#tabla tbody tr").forEach(f=>{
+f.style.display=f.innerText.toLowerCase().includes(t)?"":"none";
+});
+}
+
+function qr(id){
+document.getElementById("qrcode").innerHTML="";
+new QRCode(document.getElementById("qrcode"), String(id));
+}
+
+function registrarAsistencia(id){
+let p=productos.find(x=>String(x.id)===String(id));
+if(!p) return;
+asistencias.push({producto:p.nombre,fecha:new Date().toLocaleString()});
+guardar();cargarAsistencias();
+}
+
+function cargarAsistencias(){
+let tb=document.querySelector("#tablaAsistencias tbody");
+tb.innerHTML="";
+asistencias.forEach(a=>tb.innerHTML+=`<tr><td>${a.producto}</td><td>${a.fecha}</td></tr>`);
+}
+
+function iniciarEscaner(){
+const qrCode=new Html5Qrcode("reader");
+qrCode.start({facingMode:"environment"},{fps:10,qrbox:250},
+(decoded)=>registrarAsistencia(decoded),
+()=>{});
+}
+
+function exportarBackup(){
+const blob=new Blob([JSON.stringify({productos,asistencias},null,2)],{type:'application/json'});
+const a=document.createElement('a');
+a.href=URL.createObjectURL(blob);
+a.download='backup_ferreteria.json';
+a.click();
+}
+
+function importarBackup(ev){
+const f=ev.target.files[0];
+if(!f)return;
+const r=new FileReader();
+r.onload=e=>{
+const d=JSON.parse(e.target.result);
+productos=d.productos||[];
+asistencias=d.asistencias||[];
+guardar();cargarTabla();cargarAsistencias();
+};
+r.readAsText(f);
+}
+
+let chart;
+function graficar(){
+const ctx=document.getElementById("grafico");
+if(chart) chart.destroy();
+chart=new Chart(ctx,{
+type:'bar',
+data:{
+labels:productos.map(x=>x.nombre),
+datasets:[{label:'Stock',data:productos.map(x=>x.existentes)}]
+}
+});
+}
+
+cargarTabla();
+cargarAsistencias();
+guardar();
+</script>
+
+</body>
+</html>
